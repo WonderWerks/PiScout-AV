@@ -127,7 +127,7 @@ FONT_CACHE = {
 
 # Shared tuple containing the most recently collected data.
 # Format: (switch_name, switch_ip, port_name, vlan_id, voice_vlan_id)
-current_data = ("Loading", "...", "...", "...", "...", "...")
+current_data = ("Loading", "...", "...", "...", "...", "...", "...")
 
 # Lock protects access to current_data between threads.
 data_lock = threading.Lock()
@@ -372,8 +372,8 @@ def extract_voice_vlan(kv):
 
 def get_switch_info():
     """
-    Collect switch hostname, switch management IP, port, VLAN, and voice VLAN.
-    Returns: (SW, SW_IP, PORT, VLAN, VOICE_VLAN)
+    Collect switch hostname, management IP, port, VLAN, voice VLAN, model and chassis MAC.
+    Returns: (SW, SW_IP, PORT, VLAN, VOICE_VLAN, MODEL, SW_MAC)
     """
     kv = parse_lldp_keyvalue()
 
@@ -383,8 +383,9 @@ def get_switch_info():
     vlan = extract_native_vlan(kv)
     voice = extract_voice_vlan(kv)
     model = extract_switch_model(kv)
+    mac = extract_switch_mac(kv)
 
-    return (sw, sw_ip, port, vlan, voice, model)
+    return (sw, sw_ip, port, vlan, voice, model, mac)
 
 def is_data_ready(data):
     """
@@ -393,7 +394,7 @@ def is_data_ready(data):
     A port is the minimum. Switch name and VLAN are optional because some
     switches (e.g. Netgear M4250 without a system name set) don't advertise them.
     """
-    sw, _sw_ip, port, _vlan, _voice, _model = data
+    sw, port = data[0], data[2]
     if sw == "Loading":
         return False
     if port in ("...", "N/A", ""):
@@ -827,7 +828,7 @@ def data_collector():
                 diag_wakeup.set()
 
         if last != new_data:
-            log.info("Data update: SW=%s SWIP=%s PORT=%s VLAN=%s VOICE=%s MODEL=%s", *new_data)
+            log.info("Data update: SW=%s SWIP=%s PORT=%s VLAN=%s VOICE=%s MODEL=%s MAC=%s", *new_data)
             last = new_data
 
         time.sleep(POLL_INTERVAL_SECONDS)
@@ -871,6 +872,7 @@ def render_image(data):
     lines = [
         f"SW: {data[0]}",
         f"IP: {data[1]}",
+        f"MAC: {data[6]}",
         f"PORT: {data[2]}",
         f"VLAN: {data[3]}  VOICE: {data[4]}",
         f"MODEL: {data[5]}",
@@ -925,7 +927,7 @@ def render_loading(dot_count):
     dot_count cycles 0,1,2,3 -> "Loading", "Loading.", "Loading..", "Loading..."
     """
     dots = "." * dot_count
-    loading_data = (f"Loading{dots}", "...", "...", "...", "...", "...")
+    loading_data = (f"Loading{dots}", "...", "...", "...", "...", "...", "...")
     return render_image(loading_data)
 
 def render_diag(diag):
@@ -943,8 +945,8 @@ def render_diag(diag):
     else:
         gw_label = f"GW: {gw_ip} {'OK' if gw_ping_ok else 'FAIL'}"
 
+    # The switch MAC is on screen 1.
     lines = [
-        f"SW MAC: {switch_mac}",
         f"MY IP: {pi_ip}",
         gw_label,
         f"WAN: {'PASS' if net_ok else 'FAIL'}",
@@ -969,7 +971,6 @@ def render_diag_pending():
     draw = ImageDraw.Draw(image)
 
     lines = [
-        "SW MAC: ...",
         "MY IP: ...",
         "GW: checking...",
         "WAN: ...",
@@ -1004,7 +1005,7 @@ def render_mcast():
     return image.rotate(180)
 
 def render_no_neighbor():
-    return render_image(("NO NEIGHBOR", "N/A", "N/A", "N/A", "N/A", "N/A"))
+    return render_image(("NO NEIGHBOR", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A"))
 
 # ============================================================
 # -------------------- SIGNAL HANDLING -----------------------

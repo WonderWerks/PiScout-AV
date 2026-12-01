@@ -18,6 +18,7 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 |---|---|
 | `SW:` | Switch name. Shows `N/A` if the switch has no system name set. |
 | `IP:` | Switch management IP |
+| `MAC:` | Switch chassis MAC |
 | `PORT:` | Switch port, shortened (`GigabitEthernet1/0/24` → `Gi1/0/24`) |
 | `VLAN:` / `VOICE:` | Access (native) VLAN and voice VLAN (`N/A` if the switch doesn't advertise one) |
 | `MODEL:` | Switch model, taken from the switch's system description |
@@ -26,7 +27,6 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 
 | Line | Shows |
 |---|---|
-| `SW MAC:` | Switch chassis MAC |
 | `MY IP:` | The unit's DHCP address on the wired port, or `NO DHCP` |
 | `GW:` | The wired network's gateway, with `OK`/`FAIL` for a ping to it |
 | `WAN:` | `PASS`/`FAIL`: ping to 8.8.8.8 |

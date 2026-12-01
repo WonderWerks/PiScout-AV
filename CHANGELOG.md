@@ -2,6 +2,13 @@
 
 Changes in PiScout-AV relative to upstream [RaspberryFluke](https://github.com/MKWB/RaspberryFluke) at commit `d5c78db`.
 
+## 2026-12-01 – Switch MAC moved to screen 1
+
+### Changed
+- The switch chassis MAC is now on screen 1 (`MAC:`, below `IP:`) instead of screen 2. It's read with the rest of the LLDP data, so it's there on the first draw. Screen 2 starts at `MY IP:`, leaving its top line free for the web UI's connection info.
+- The `Data update` log line includes `MAC=`.
+- README: e-paper holds its image unpowered, so unplugging keeps the last screen.
+
 ## 2026-12-01 – PTP priorities and follower count
 
 ### Added
