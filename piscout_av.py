@@ -1,5 +1,7 @@
+import ctypes
 import os
 import socket
+import struct
 import subprocess
 import time
 import threading
@@ -61,6 +63,28 @@ SCREEN_ROTATION_INTERVAL_SECONDS = 20
 # How often the diagnostics thread re-runs pings/DNS (seconds).
 DIAG_POLL_INTERVAL_SECONDS = 60
 
+# -------------------- Multicast Screen ----------------------
+
+# PTP multicast group (PTPv1 used by Dante; PTPv2 default for AES67/Q-LAN).
+# The unit sends one standard IGMP join for it, so snooping switches forward PTP here.
+PTP_GROUP = "224.0.1.129"
+
+# A PTP leader is shown while it was heard in the last PTP_STALE_SECONDS.
+PTP_STALE_SECONDS = 15
+
+# IGMP querier is shown while a query was heard in the last QUERIER_STALE_SECONDS.
+# Default query interval is 125 s, so allow two intervals plus margin.
+QUERIER_STALE_SECONDS = 300
+
+# Show "listening..." instead of "NONE" until this long after start.
+QUERIER_WAIT_SECONDS = 130
+
+# Unrequested multicast is counted over this window (seconds).
+MCAST_SAMPLE_SECONDS = 10
+
+# Above this many unrequested multicast packets per second, show FLOOD.
+MCAST_FLOOD_PPS = 50
+
 # -------------------- E-Paper Hygiene -----------------------
 
 # After this many partial refreshes, force a full refresh to prevent ghosting.
@@ -121,6 +145,19 @@ diag_lock = threading.Lock()
 
 # Event used to wake the diagnostics thread early (neighbor changed or shutdown).
 diag_wakeup = threading.Event()
+
+# -------------------- Multicast State -----------------------
+
+# Written by multicast_monitor, read by the display loop (under mcast_lock).
+mcast_state = {
+    "started": None,        # monotonic time the monitor started listening
+    "error": None,          # setup error text, if the monitor couldn't start
+    "querier": None,        # (ip, igmp_version, last_seen_mono)
+    "ptp1": {},             # {leader_ip: last_seen_mono}
+    "ptp2": {},             # {leader_ip: (domain, last_seen_mono)}
+    "pps": None,            # unrequested multicast packets/s, None until first sample
+}
+mcast_lock = threading.Lock()
 
 # ============================================================
 # -------------------- UTILITY FUNCTIONS ---------------------
@@ -475,6 +512,266 @@ def collect_diagnostics(switch_mac):
     return (switch_mac, pi_ip, gw_ip or "N/A", gw_ping_ok, net_ok, dns_ok)
 
 # ============================================================
+# -------------------- MULTICAST MONITOR ---------------------
+# ============================================================
+#
+# Two AF_PACKET sockets on IFACE, each with a kernel (classic BPF) filter so
+# Python only sees what it needs:
+#   1. IGMP + PTP socket: IGMP packets and UDP to ports 319/320. Read normally.
+#   2. Flood counter: IPv4 multicast frames for groups nobody asked for
+#      (everything except 224.0.0.x link-local and the PTP group). Never read;
+#      the kernel's per-socket packet counter (PACKET_STATISTICS) gives the
+#      rate, so a flooded 100 Mbit port costs almost no CPU.
+# The flood socket also puts the NIC in all-multicast mode (receive-only) for
+# as long as it is open, so it sees groups the unit didn't join.
+
+ETH_P_IP = 0x0800
+SOL_PACKET = 263
+PACKET_ADD_MEMBERSHIP = 1
+PACKET_MR_ALLMULTI = 2
+PACKET_STATISTICS = 6
+PACKET_OUTGOING = 4
+SO_ATTACH_FILTER = 26
+
+# Classic BPF opcodes.
+_LD_W_ABS, _LD_H_ABS, _LD_B_ABS = 0x20, 0x28, 0x30
+_LD_H_IND, _LDX_B_MSH = 0x48, 0xB1
+_JEQ, _JSET, _RET = 0x15, 0x45, 0x06
+
+def _bpf(program):
+    """
+    Assemble a classic BPF program. Each item is (opcode, k) or
+    (opcode, k, true_label, false_label); a ("label", name) item marks a target.
+    Returns the packed sock_filter array.
+    """
+    labels, code = {}, []
+    for item in program:
+        if item[0] == "label":
+            labels[item[1]] = len(code)
+        else:
+            code.append(item)
+    out = b""
+    for i, ins in enumerate(code):
+        op, k = ins[0], ins[1]
+        jt = labels[ins[2]] - i - 1 if len(ins) > 2 and ins[2] else 0
+        jf = labels[ins[3]] - i - 1 if len(ins) > 3 and ins[3] else 0
+        out += struct.pack("HBBI", op, jt, jf, k)
+    return out, len(code)
+
+def _attach_filter(sock, program):
+    raw, count = _bpf(program)
+    buf = ctypes.create_string_buffer(raw)
+    fprog = struct.pack("HL", count, ctypes.addressof(buf))
+    sock.setsockopt(socket.SOL_SOCKET, SO_ATTACH_FILTER, fprog)
+
+# IPv4, and either IGMP, or unfragmented UDP to port 319/320 (PTP).
+IGMP_PTP_FILTER = [
+    (_LD_H_ABS, 12), (_JEQ, ETH_P_IP, None, "drop"),
+    (_LD_B_ABS, 23), (_JEQ, 2, "accept", None),
+    (_JEQ, 17, None, "drop"),
+    (_LD_H_ABS, 20), (_JSET, 0x1FFF, "drop", None),
+    (_LDX_B_MSH, 14),
+    (_LD_H_IND, 16), (_JEQ, 319, "accept", None),
+    (_JEQ, 320, "accept", "drop"),
+    ("label", "accept"), (_RET, 0x40000),
+    ("label", "drop"), (_RET, 0),
+]
+
+# IPv4 multicast MAC (01:00:5e), excluding 224.0.0.x (always flooded, by design)
+# and the PTP group's MAC (01:00:5e:00:01:81, which this unit joins).
+FLOOD_FILTER = [
+    (_LD_H_ABS, 0), (_JEQ, 0x0100, None, "drop"),
+    (_LD_B_ABS, 2), (_JEQ, 0x5E, None, "drop"),
+    (_LD_H_ABS, 3), (_JEQ, 0x0000, "drop", None),
+    (_LD_W_ABS, 2), (_JEQ, 0x5E000181, "drop", "accept"),
+    ("label", "accept"), (_RET, 1),
+    ("label", "drop"), (_RET, 0),
+]
+
+def _packet_socket(program):
+    sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_IP))
+    _attach_filter(sock, program)
+    sock.bind((IFACE, ETH_P_IP))
+    return sock
+
+def _join_ptp_group(ifindex):
+    """
+    Join PTP_GROUP on IFACE (standard IGMP membership, as any Dante device does).
+    Returns the socket that holds the membership; closing it leaves the group.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    mreqn = struct.pack("4s4si", socket.inet_aton(PTP_GROUP), socket.inet_aton("0.0.0.0"), ifindex)
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreqn)
+    return sock
+
+def _handle_igmp_ptp(frame, now):
+    """
+    Parse one frame from the IGMP/PTP socket and update mcast_state.
+    """
+    if len(frame) < 34:
+        return
+    ihl = (frame[14] & 0x0F) * 4
+    total_len = int.from_bytes(frame[16:18], "big")
+    proto = frame[23]
+    src_ip = socket.inet_ntoa(frame[26:30])
+    l4 = 14 + ihl
+
+    if proto == 2:
+        igmp = frame[l4:14 + total_len]
+        if len(igmp) < 8 or igmp[0] != 0x11:
+            return  # only Membership Queries identify the querier
+        if len(igmp) >= 12:
+            version = 3
+        elif igmp[1] == 0:
+            version = 1
+        else:
+            version = 2
+        with mcast_lock:
+            prev = mcast_state["querier"]
+            mcast_state["querier"] = (src_ip, version, now)
+        if not prev or prev[:2] != (src_ip, version):
+            log.info("Multicast: IGMP querier %s (v%d)", src_ip, version)
+        return
+
+    ptp = frame[l4 + 8:]
+    if len(ptp) < 34:
+        return
+    ptp_version = ptp[1] & 0x0F
+
+    if ptp_version == 1 and len(ptp) >= 40 and ptp[32] == 0:
+        # PTPv1 Sync: only the clock leader sends it.
+        with mcast_lock:
+            is_new = src_ip not in mcast_state["ptp1"]
+            mcast_state["ptp1"][src_ip] = now
+        if is_new:
+            uuid = ":".join(f"{b:02x}" for b in ptp[22:28])
+            log.info("Multicast: PTPv1 leader %s (uuid %s)", src_ip, uuid)
+
+    elif ptp_version == 2 and (ptp[0] & 0x0F) == 0x0B and len(ptp) >= 61:
+        # PTPv2 Announce: sent by the current leader (best master).
+        domain = ptp[4]
+        with mcast_lock:
+            is_new = src_ip not in mcast_state["ptp2"]
+            mcast_state["ptp2"][src_ip] = (domain, now)
+        if is_new:
+            gm = ptp[53:61].hex()
+            log.info("Multicast: PTPv2 leader %s domain %d (GM %s, class %d)", src_ip, domain, gm, ptp[48])
+
+def multicast_monitor():
+    """
+    Listen for IGMP queries and PTP leaders, and measure unrequested multicast.
+    Retries setup until IFACE exists (the USB Ethernet can appear late at boot).
+    """
+    while not shutdown_event.is_set():
+        try:
+            ifindex = socket.if_nametoindex(IFACE)
+            listen = _packet_socket(IGMP_PTP_FILTER)
+            listen.settimeout(1.0)
+            flood = _packet_socket(FLOOD_FILTER)
+            flood.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1)
+            flood.setsockopt(SOL_PACKET, PACKET_ADD_MEMBERSHIP,
+                             struct.pack("iHH8s", ifindex, PACKET_MR_ALLMULTI, 0, b""))
+            break
+        except Exception as e:
+            with mcast_lock:
+                mcast_state["error"] = str(e)
+            log.warning("Multicast monitor setup failed (%s); retrying.", e)
+            shutdown_event.wait(5)
+    else:
+        return
+
+    with mcast_lock:
+        mcast_state["error"] = None
+        mcast_state["started"] = time.monotonic()
+    log.info("Multicast monitor listening on %s.", IFACE)
+
+    join_sock = None
+    flood.getsockopt(SOL_PACKET, PACKET_STATISTICS, 8)  # reset the counter
+    sample_start = time.monotonic()
+    last_flood_state = None
+
+    while not shutdown_event.is_set():
+        if join_sock is None:
+            try:
+                join_sock = _join_ptp_group(ifindex)
+                log.info("Multicast: joined %s for PTP.", PTP_GROUP)
+            except OSError:
+                pass  # e.g. link not up yet; retried next loop
+
+        try:
+            frame, addr = listen.recvfrom(2048)
+            if addr[2] != PACKET_OUTGOING:
+                _handle_igmp_ptp(frame, time.monotonic())
+        except socket.timeout:
+            pass
+        except Exception:
+            log.warning("Multicast monitor read error.", exc_info=True)
+            shutdown_event.wait(1)
+
+        now = time.monotonic()
+        if now - sample_start >= MCAST_SAMPLE_SECONDS:
+            packets, _drops = struct.unpack("II", flood.getsockopt(SOL_PACKET, PACKET_STATISTICS, 8))
+            pps = int(round(packets / (now - sample_start)))
+            sample_start = now
+            with mcast_lock:
+                mcast_state["pps"] = pps
+            flood_state = pps > MCAST_FLOOD_PPS
+            if flood_state != last_flood_state:
+                log.info("Multicast: unrequested multicast %d pkt/s (%s)", pps, "FLOOD" if flood_state else "OK")
+                last_flood_state = flood_state
+
+    for s in (listen, flood, join_sock):
+        try:
+            if s:
+                s.close()
+        except Exception:
+            pass
+
+def mcast_lines():
+    """
+    Build the four text lines for screen 3 from mcast_state.
+    """
+    now = time.monotonic()
+    with mcast_lock:
+        st = {k: (dict(v) if isinstance(v, dict) else v) for k, v in mcast_state.items()}
+
+    if st["started"] is None:
+        detail = "ERROR" if st["error"] else "starting..."
+        return [f"QUERIER: {detail}", f"PTPv1: {detail}", f"PTPv2: {detail}", f"MCAST: {detail}"]
+
+    uptime = now - st["started"]
+
+    q = st["querier"]
+    if q and now - q[2] <= QUERIER_STALE_SECONDS:
+        querier = f"QUERIER: {q[0]} v{q[1]}"
+    elif uptime < QUERIER_WAIT_SECONDS:
+        querier = "QUERIER: listening..."
+    else:
+        querier = "QUERIER: NONE"
+
+    def leaders(entries, label):
+        if not entries:
+            return f"{label}: {'listening...' if uptime < PTP_STALE_SECONDS else 'NONE'}"
+        ordered = sorted(entries, key=lambda e: e[1], reverse=True)
+        text = f"{label}: {ordered[0][0]}"
+        if len(ordered) > 1:
+            text += f" +{len(ordered) - 1}"
+        return text
+
+    v1 = [(ip, seen) for ip, seen in st["ptp1"].items() if now - seen <= PTP_STALE_SECONDS]
+    v2 = [(f"{ip} d{dom}", seen) for ip, (dom, seen) in st["ptp2"].items() if now - seen <= PTP_STALE_SECONDS]
+
+    pps = st["pps"]
+    if pps is None:
+        mcast = "MCAST: measuring..."
+    elif pps > MCAST_FLOOD_PPS:
+        mcast = f"MCAST: FLOOD {pps}/s"
+    else:
+        mcast = f"MCAST: OK {pps}/s"
+
+    return [querier, leaders(v1, "PTPv1"), leaders(v2, "PTPv2"), mcast]
+
+# ============================================================
 # -------------------- BACKGROUND THREADS --------------------
 # ============================================================
 
@@ -656,6 +953,23 @@ def render_diag_pending():
 
     return image.rotate(180)
 
+def render_mcast():
+    """
+    Render screen 3: multicast health (IGMP querier, PTP leaders, flooding).
+    """
+    image = Image.new("1", (DISPLAY_WIDTH, DISPLAY_HEIGHT), 255)
+    draw = ImageDraw.Draw(image)
+
+    y = TOP_MARGIN
+    max_width = DISPLAY_WIDTH - (LEFT_MARGIN * 2)
+
+    for line in mcast_lines():
+        font = fit_font(draw, line, max_width)
+        draw.text((LEFT_MARGIN, y), line, font=font, fill=0)
+        y += font.size + LINE_SPACING
+
+    return image.rotate(180)
+
 def render_no_neighbor():
     return render_image(("NO NEIGHBOR", "N/A", "N/A", "N/A", "N/A", "N/A"))
 
@@ -730,7 +1044,7 @@ def main():
     last_displayed_voice_vlan = None
 
     # Screen rotation state (only active after first neighbor is displayed).
-    current_screen = 0          # 0 = switch info, 1 = diagnostics
+    current_screen = 0          # 0 = switch info, 1 = diagnostics, 2 = multicast
     last_rotation_mono = 0.0
 
     # Loading animation state.
@@ -744,6 +1058,7 @@ def main():
 
         threading.Thread(target=data_collector, daemon=True).start()
         threading.Thread(target=diagnostics_collector, daemon=True).start()
+        threading.Thread(target=multicast_monitor, daemon=True).start()
 
         while not shutdown_event.is_set():
             data_event.wait(timeout=0.5)
@@ -816,12 +1131,15 @@ def main():
                     last_rotation_mono = now_mono
 
             elif time_to_rotate:
-                current_screen = 1 - current_screen
+                current_screen = (current_screen + 1) % 3
                 last_rotation_mono = now_mono
 
                 if current_screen == 0:
                     img = render_image(snap)
                     log.info("Rotation: showing switch info screen.")
+                elif current_screen == 2:
+                    img = render_mcast()
+                    log.info("Rotation: showing multicast screen.")
                 elif diag_snap is not None:
                     img = render_diag(diag_snap)
                     log.info("Rotation: showing diagnostics screen.")

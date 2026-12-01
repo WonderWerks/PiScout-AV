@@ -23,7 +23,7 @@ ProtectKernelTunables=true
 LockPersonality=true
 RestrictSUIDSGID=true
 RemoveIPC=true
-RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6 AF_PACKET
 
 [Install]
 WantedBy=multi-user.target

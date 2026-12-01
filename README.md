@@ -32,12 +32,21 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 | `WAN:` | `PASS`/`FAIL`: ping to 8.8.8.8 |
 | `DNS:` | `PASS`/`FAIL`: resolves google.com using the wired network's own DNS server |
 
+**Screen 3 – Multicast**, for Dante, AES67 and other AV-over-IP networks:
+
+| Line | Shows |
+|---|---|
+| `QUERIER:` | The IGMP querier's IP and IGMP version (e.g. `10.0.0.1 v2`), or `NONE`. Without a querier, IGMP snooping stops working and multicast audio/video drops out or floods. Queries usually repeat every 60–125 s, so allow about 2 minutes after plugging in. |
+| `PTPv1:` | IP of the PTPv1 clock leader (Dante), or `NONE`. `+1` etc. means more than one device is claiming leader. |
+| `PTPv2:` | IP and domain of the PTPv2 clock leader (AES67, Q-SYS Q-LAN, SMPTE 2110), or `NONE` |
+| `MCAST:` | Multicast arriving that the unit never asked for, in packets per second. `OK` below 50/s, `FLOOD` above. Flooding usually means IGMP snooping is off on that VLAN or isn't working. |
+
 **Everything on the screen describes the wired port.** Even when the unit is also on Wi-Fi, the checks are forced out of `eth0`, so Wi-Fi can never make a dead port look healthy.
 
 **Behavior:**
 - Boot splash screen for 5 s. Then an animated `Loading...` screen while it waits for the switch. It shows `NO NEIGHBOR` if nothing is heard within 3 minutes.
-- Switches between the two screens every 20 s. Screen changes don't flash; a full refresh happens about every 15 minutes to clear ghosting.
-- **Listen-only:** it never sends LLDP/CDP. The only traffic it creates is normal DHCP, ping and DNS.
+- Cycles through the three screens, 20 s each. Screen changes don't flash; a full refresh happens about every 15 minutes to clear ghosting.
+- **Listen-only:** it never sends LLDP/CDP. The only traffic it creates is normal DHCP, ping and DNS, plus one standard IGMP join for the PTP group (224.0.1.129), the same join every Dante device sends. The join is needed so a switch with IGMP snooping forwards PTP to the unit.
 - Starts at boot as a hardened systemd service.
 
 ---
@@ -188,6 +197,8 @@ The settings are at the top of `piscout_av.py`. Restart the service after changi
 | `SCREEN_ROTATION_INTERVAL_SECONDS` | `20` | Time on each screen |
 | `SPLASH_TEXT`, `SPLASH_SECONDS` | see file, `5` | Boot splash message and how long it shows |
 | `DIAG_POLL_INTERVAL_SECONDS` | `60` | How often the diagnostics re-run |
+| `MCAST_FLOOD_PPS` | `50` | Unrequested multicast packets/s above which screen 3 shows `FLOOD` |
+| `PTP_STALE_SECONDS`, `QUERIER_STALE_SECONDS` | `15`, `300` | How long a PTP leader or querier stays on screen after it was last heard |
 | `PARTIAL_REFRESH_LIMIT` | `45` | Screen changes between full (flashing) refreshes |
 
 ---
@@ -201,6 +212,8 @@ The settings are at the top of `piscout_av.py`. Restart the service after changi
 | `IP: N/A` on screen 1 | The switch doesn't advertise a management address. |
 | `MY IP: NO DHCP` | No DHCP on this port or VLAN, or a bad cable or port. |
 | `WAN: FAIL` but `DNS: PASS` | Ping is blocked upstream. |
+| Screen 3 stuck on `starting...` / `ERROR` | The installed service file is older than the code. Reinstall it (see [Updating](#updating)) and restart. |
+| `MCAST: OK` but snooping is known to be off | There's no multicast traffic to flood yet. The check can only see flooding while something on that VLAN is sending multicast. |
 | Blank screen | Run `journalctl -u piscout-av.service -n 50`. Check that SPI is on (`ls /dev/spidev0.0`). |
 | `apt` / `git pull` fail with Wi-Fi connected | Run the route-metric command in step 2, then reboot. |
 | `ssh` says `REMOTE HOST IDENTIFICATION HAS CHANGED` after reflashing | Expected: the new install has a new host key. Run `ssh-keygen -R <host-or-IP>` on your PC, then connect again. |
@@ -246,7 +259,7 @@ Not planned on a schedule:
 - 3D-printed lid for the PoE-ETH-USB-HUB-BOX that adapts to the display
 - Web UI over Wi-Fi and Ethernet: full neighbor details, Pi health, Save-to-log and Reset buttons
 - Wi-Fi hotspot fallback when no known Wi-Fi is in range, with an off switch
-- Passive listeners: IGMP querier, STP root bridge, PTP grandmaster, mDNS/Dante devices
+- Passive listeners: STP root bridge, mDNS/Dante device names, SAP/AES67 streams, link speed
 
 ---
 

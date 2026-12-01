@@ -2,6 +2,17 @@
 
 Changes in PiScout-AV relative to upstream [RaspberryFluke](https://github.com/MKWB/RaspberryFluke) at commit `d5c78db`.
 
+## 2026-12-01 – Screen 3: multicast health
+
+### Added
+- **Screen 3 – Multicast:** IGMP querier (IP and version), PTPv1 and PTPv2 clock leaders (IP, plus the domain for v2, and `+N` if several claim leader), and unrequested multicast per second (`OK`/`FLOOD`).
+- The unit joins the PTP group 224.0.1.129 (one standard IGMP membership) so switches with IGMP snooping forward PTP to it.
+- Kernel packet filters keep the cost low on the 100 Mbit hub port. Only IGMP and PTP packets reach Python, and flooding is measured with the kernel's per-socket packet counter without reading the packets.
+
+### Changed
+- Screens rotate 1 → 2 → 3, 20 s each.
+- `piscout-av.service`: `RestrictAddressFamilies` adds `AF_PACKET`, which the multicast monitor needs. **Reinstall the service file when updating.**
+
 ## 2026-11-16 – Share-ready README
 
 ### Changed
