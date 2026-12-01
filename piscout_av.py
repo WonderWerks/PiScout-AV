@@ -965,9 +965,9 @@ def render_diag(diag):
     lines = [
         f"MY IP: {pi_ip}",
         f"DHCP: {dhcp_server}",
+        f"DNS: {dns_server} {'PASS' if dns_ok else 'FAIL'}",
         gw_label,
         f"WAN: {'PASS' if net_ok else 'FAIL'}",
-        f"DNS: {dns_server} {'PASS' if dns_ok else 'FAIL'}",
     ]
 
     y = TOP_MARGIN
@@ -990,9 +990,9 @@ def render_diag_pending():
     lines = [
         "MY IP: ...",
         "DHCP: ...",
+        "DNS: ...",
         "GW: checking...",
         "WAN: ...",
-        "DNS: ...",
     ]
 
     y = TOP_MARGIN
