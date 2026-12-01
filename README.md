@@ -47,6 +47,7 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 **Behavior:**
 - Boot splash screen for 5 s. Then an animated `Loading...` screen while it waits for the switch. It shows `NO NEIGHBOR` if nothing is heard within 3 minutes.
 - Cycles through the three screens, 20 s each. Screen changes don't flash; a full refresh happens about every 15 minutes to clear ghosting.
+- **To keep what's on screen, just unplug it.** E-paper holds its image with no power, so the last screen stays readable for your notes or a photo. Wait until a screen change has finished before you pull the cable.
 - **Listen-only:** it never sends LLDP/CDP. The only traffic it creates is normal DHCP, ping and DNS, plus one standard IGMP join for the PTP group (224.0.1.129), the same join every Dante device sends. The join is needed so a switch with IGMP snooping forwards PTP to the unit.
 - Starts at boot as a hardened systemd service.
 
