@@ -50,7 +50,8 @@ label.sw input { margin-top: 4px; width: 18px; height: 18px; }
        border-bottom: 1px solid var(--line); color: var(--text); font: inherit; padding: 8px 2px; cursor: pointer; text-align: left; }
 .msg { min-height: 1.4em; margin-top: 6px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
-.btn.small { padding: 5px 10px; font-size: 13px; margin: 0 0 0 6px; }
+.row .acts { display: flex; flex: none; gap: 6px; }
+.btn.small { padding: 5px 10px; font-size: 13px; margin: 0; }
 .btn.danger { background: var(--bad); }
 .hidden { display: none; }
 </style>
@@ -229,7 +230,7 @@ async function loadWifi() {
   const w = await api("/api/wifi");
   $("wifiResult").textContent = w.last_result ? `Last change: ${w.last_result}` : "";
   $("savedList").innerHTML = w.saved.map(n => `<div class="row"><span>${esc(n)}${n === w.active ? ' <span class="ok">✓ connected</span>' : ""}</span>
-      <span><button class="btn small" data-join="${esc(n)}" ${n === w.active ? "disabled" : ""}>Join</button><button class="btn small alt" data-forget="${esc(n)}">Forget</button></span></div>`).join("")
+      <span class="acts">${n === w.active ? "" : `<button class="btn small" data-join="${esc(n)}">Join</button>`}<button class="btn small alt" data-forget="${esc(n)}">Forget</button></span></div>`).join("")
     || '<div class="muted">None saved.</div>';
   $("savedList").querySelectorAll("[data-join]").forEach(b => b.onclick = async () => {
     const r = await api("/api/wifi/connect", {ssid: b.dataset.join}); $("savedMsg").textContent = r.message;
