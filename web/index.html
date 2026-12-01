@@ -5,13 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PiScout-AV</title>
 <style>
+/* Dark theme always (field use, dim rooms). */
 :root {
-  --bg: #f4f5f7; --card: #ffffff; --text: #1c1e21; --muted: #65676b; --line: #dfe1e5;
-  --accent: #1f6feb; --ok: #1a7f37; --bad: #cf222e; --warn: #9a6700;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0f1115; --card: #181b21; --text: #e6e8eb; --muted: #9aa0a6; --line: #2b3038;
-          --accent: #58a6ff; --ok: #3fb950; --bad: #f85149; --warn: #d29922; }
+  color-scheme: dark;
+  --bg: #0f1115; --card: #181b21; --text: #e6e8eb; --muted: #9aa0a6; --line: #2b3038;
+  --accent: #58a6ff; --ok: #3fb950; --bad: #f85149; --warn: #d29922;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
