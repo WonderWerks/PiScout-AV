@@ -29,9 +29,9 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 |---|---|
 | `MY IP:` | The unit's address and subnet prefix on the wired port (e.g. `172.30.0.208/24`), or `NO DHCP` |
 | `DHCP:` | The DHCP server that gave out that address. If it isn't the one you expect, look for a rogue DHCP server (a stray router, or a laptop sharing its connection). |
+| `DNS:` | The wired network's DNS server (from DHCP) and `PASS`/`FAIL` for resolving google.com with it. If there are several servers, it shows the first one that answered. |
 | `GW:` | The wired network's gateway, with `OK`/`FAIL` for a ping to it |
 | `WAN:` | `PASS`/`FAIL`: ping to 8.8.8.8 |
-| `DNS:` | The wired network's DNS server (from DHCP) and `PASS`/`FAIL` for resolving google.com with it. If there are several servers, it shows the first one that answered. |
 | `WEB:` | Only with the optional [web UI](#web-ui-optional-pocket-site-survey): where to reach it (`10.42.0.1 HOTSPOT`, the Wi-Fi IP, `+ETH` if allowed on Ethernet, or `off`) |
 
 **Screen 3 – Multicast**, for Dante, AES67 and other AV-over-IP networks:

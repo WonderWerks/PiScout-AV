@@ -22,7 +22,7 @@ Changes in PiScout-AV relative to upstream [RaspberryFluke](https://github.com/M
 ### Added
 - `MY IP:` shows the subnet prefix (`172.30.0.208/24`).
 - New `DHCP:` line: the DHCP server that gave out the address (the lease's server identifier, read from NetworkManager). It helps spot a rogue DHCP server.
-- `DNS:` shows the DNS server it tested (the first one that answered, or else the first one tried) before `PASS`/`FAIL`.
+- `DNS:` moves up, under `DHCP:`, and shows the DNS server it tested (the first one that answered, or else the first one tried) before `PASS`/`FAIL`.
 - The `Diag:` log line adds `DHCP=` and `DNS_OK=`, and `DNS=` is now the server.
 - No new traffic: all three come from information the Pi already has.
 
