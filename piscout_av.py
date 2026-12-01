@@ -43,6 +43,11 @@ SPLASH_TEXT = "HAVE YOU TRIED TURNING IT OFF AND ON AGAIN?"
 SPLASH_SECONDS = 5
 SPLASH_MAX_FONT_SIZE = 28
 
+# Shown when the unit is rebooted or powered off from the web UI.
+POWER_ACTION_FILE = "/run/piscout-av/power-action"
+POWEROFF_TEXT = "POWERED OFF. SAFE TO UNPLUG."
+REBOOT_TEXT = "REBOOTING..."
+
 # Path to system font used for rendering text.
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
@@ -1299,6 +1304,20 @@ def main():
         log.info("Exited cleanly.")
 
     finally:
+        # Reboot/power off from the web UI: say so on the screen, which keeps
+        # the image with no power. A plain service restart leaves no marker.
+        try:
+            with open(POWER_ACTION_FILE) as f:
+                action = f.read().strip()
+            os.remove(POWER_ACTION_FILE)
+            text = {"poweroff": POWEROFF_TEXT, "reboot": REBOOT_TEXT}.get(action)
+            if text:
+                panel.full(render_splash(text))
+                log.info("Displayed %s screen.", action)
+        except FileNotFoundError:
+            pass
+        except Exception:
+            log.warning("Power-off screen failed.", exc_info=True)
         try:
             panel.sleep()
         except Exception:

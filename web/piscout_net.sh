@@ -9,6 +9,7 @@
 #   piscout_net.sh forget <name>         delete a saved network
 #   piscout_net.sh hotspot               switch to the hotspot now
 #   piscout_net.sh settime <epoch>       set the clock (from the browser, when NTP isn't reachable)
+#   piscout_net.sh power restart|reboot|poweroff   restart the display service, reboot, or shut down
 #
 # The firewall always blocks forwarding between wlan0 and eth0, so hotspot
 # clients can never reach the wired network the unit is plugged into.
@@ -171,11 +172,22 @@ hotspot)
     echo "hotspot $SSID on"
     ;;
 
+power)
+    case "${2:-}" in
+    restart)  systemctl restart piscout-av.service && echo "piscout-av.service restarted" ;;
+    reboot|poweroff)
+        # The display service reads this as it stops and shows REBOOTING / SAFE TO UNPLUG.
+        mkdir -p /run/piscout-av && echo "$2" > /run/piscout-av/power-action
+        systemctl "$2" ;;
+    *) die "power restart|reboot|poweroff" ;;
+    esac
+    ;;
+
 settime)
     [[ "${2:-}" =~ ^[0-9]{10}$ ]] || die "settime <unix epoch seconds>"
     date -s "@$2" >/dev/null && echo "clock set to $(date)"
     ;;
 
 *)
-    sed -n '2,14p' "$0"; exit 1 ;;
+    sed -n '2,15p' "$0"; exit 1 ;;
 esac

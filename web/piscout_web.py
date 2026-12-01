@@ -258,6 +258,22 @@ def api_clock():
     return jsonify({"ok": ok, "message": out})
 
 
+@app.route("/api/power", methods=["POST"])
+def api_power():
+    action = (request.get_json(silent=True) or {}).get("action")
+    if action not in ("restart", "reboot", "poweroff"):
+        return jsonify({"ok": False, "message": "unknown action"}), 400
+    web_event({"restart": "PiScout service restart", "reboot": "Reboot", "poweroff": "Power off"}[action]
+              + " requested from the web UI")
+
+    def go():
+        time.sleep(1)  # let this response reach the browser first
+        ok, out = net("power", action, timeout=60)
+        log.info("power %s: %s %s", action, "ok" if ok else "failed", out)
+    threading.Thread(target=go, daemon=True).start()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/wifi")
 def api_wifi():
     out = subprocess.run(["nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show"],

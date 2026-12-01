@@ -49,6 +49,9 @@ label.sw input { margin-top: 4px; width: 18px; height: 18px; }
 .list button { display: flex; width: 100%; justify-content: space-between; background: none; border: 0;
        border-bottom: 1px solid var(--line); color: var(--text); font: inherit; padding: 8px 2px; cursor: pointer; text-align: left; }
 .msg { min-height: 1.4em; margin-top: 6px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.btn.small { padding: 5px 10px; font-size: 13px; margin: 0 0 0 6px; }
+.btn.danger { background: var(--bad); }
 .hidden { display: none; }
 </style>
 </head>
@@ -143,6 +146,14 @@ label.sw input { margin-top: 4px; width: 18px; height: 18px; }
         <span>Start the hotspot at boot when no saved Wi-Fi is in range.<br>
         <span class="muted">Turn off at sites where an unknown Wi-Fi network could trip rogue-access-point alarms.</span></span></label>
     </div>
+    <div class="card">
+      <h2>Unit</h2>
+      <p class="muted">Download the report first: the event history is lost on reboot or power off.</p>
+      <button class="btn alt" data-power="restart">Restart PiScout service</button>
+      <button class="btn alt" data-power="reboot">Reboot</button>
+      <button class="btn danger" data-power="poweroff">Power off</button>
+      <div class="msg" id="powerMsg"></div>
+    </div>
   </section>
 </main>
 <script>
@@ -217,15 +228,16 @@ async function refresh() {
 async function loadWifi() {
   const w = await api("/api/wifi");
   $("wifiResult").textContent = w.last_result ? `Last change: ${w.last_result}` : "";
-  $("savedList").innerHTML = w.saved.map(n => `<button data-n="${esc(n)}"><span>${esc(n)}${n === w.active ? " ✓" : ""}</span><span class="muted">join · forget</span></button>`).join("")
+  $("savedList").innerHTML = w.saved.map(n => `<div class="row"><span>${esc(n)}${n === w.active ? ' <span class="ok">✓ connected</span>' : ""}</span>
+      <span><button class="btn small" data-join="${esc(n)}" ${n === w.active ? "disabled" : ""}>Join</button><button class="btn small alt" data-forget="${esc(n)}">Forget</button></span></div>`).join("")
     || '<div class="muted">None saved.</div>';
-  $("savedList").querySelectorAll("button").forEach(b => b.onclick = async () => {
-    const n = b.dataset.n;
-    if (confirm(`Join "${n}"? (Cancel to see the forget option)`)) {
-      const r = await api("/api/wifi/connect", {ssid: n}); $("savedMsg").textContent = r.message;
-    } else if (confirm(`Forget "${n}"? The unit won't join it again until you re-enter it.`)) {
-      const r = await api("/api/wifi/forget", {name: n}); $("savedMsg").textContent = r.message; loadWifi();
-    }
+  $("savedList").querySelectorAll("[data-join]").forEach(b => b.onclick = async () => {
+    const r = await api("/api/wifi/connect", {ssid: b.dataset.join}); $("savedMsg").textContent = r.message;
+  });
+  $("savedList").querySelectorAll("[data-forget]").forEach(b => b.onclick = async () => {
+    const n = b.dataset.forget;
+    if (!confirm(`Forget "${n}"? The unit won't join it again until you re-enter its password.`)) return;
+    const r = await api("/api/wifi/forget", {name: n}); $("savedMsg").textContent = r.message; loadWifi();
   });
 }
 
@@ -248,7 +260,18 @@ $("ethWeb").onchange = async e => {
   const r = await api("/api/settings", {eth_web: e.target.checked});
   $("ethMsg").textContent = r.ok ? "" : r.message; refresh();
 };
-$("hsFallback").onchange = async e => { await api("/api/settings", {hotspot_fallback: e.target.checked}); };
+const POWER = {
+  restart: ["Restart the PiScout service? The screen re-discovers the switch and the event history starts over.", "Restarting… this page will be back in about 20 seconds."],
+  reboot: ["Reboot the unit? The event history is lost.", "Rebooting… reconnect in about a minute."],
+  poweroff: ["Power off the unit? The screen will say SAFE TO UNPLUG when it's done. The event history is lost.", "Powering off. Unplug once the screen says SAFE TO UNPLUG."],
+};
+document.querySelectorAll("[data-power]").forEach(b => b.onclick = async () => {
+  const [ask, done] = POWER[b.dataset.power];
+  if (!confirm(ask)) return;
+  const r = await api("/api/power", {action: b.dataset.power});
+  $("powerMsg").textContent = r.ok ? done : r.message;
+});
+$("hsFallback").onchange =async e => { await api("/api/settings", {hotspot_fallback: e.target.checked}); };
 $("setClock").onclick = async () => {
   const r = await api("/api/clock", {epoch: Math.floor(Date.now() / 1000)});
   alert(r.ok ? "Clock set." : `Couldn't set the clock: ${r.message}`); refresh();
