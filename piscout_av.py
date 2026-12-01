@@ -141,7 +141,7 @@ shutdown_event = threading.Event()
 # -------------------- Diagnostics State ---------------------
 
 # Shared tuple for diagnostics screen.
-# Format: (switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok)
+# Format: (switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok, dhcp_server, dns_server)
 # None values mean "not yet collected".
 current_diag = None
 
@@ -407,15 +407,27 @@ def is_data_ready(data):
 
 def get_pi_ip():
     """
-    Get the Pi's own IP address on eth0.
-    Returns IP string or "NO DHCP".
+    Get the Pi's own IP address and prefix length on eth0 (e.g. "172.30.0.208/24").
+    Returns that string or "NO DHCP".
     """
     out = run(["ip", "-4", "addr", "show", IFACE])
     if out:
-        m = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)", out)
+        m = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+/\d+)", out)
         if m:
             return m.group(1)
     return "NO DHCP"
+
+def get_dhcp_server():
+    """
+    The DHCP server that handed out the address on IFACE (its server
+    identifier, from NetworkManager's lease options). Returns IP string or None.
+    """
+    out = run(["nmcli", "-g", "DHCP4.OPTION", "device", "show", IFACE])
+    if out:
+        m = re.search(r"dhcp_server_identifier\s*=\s*(\d+\.\d+\.\d+\.\d+)", out)
+        if m:
+            return m.group(1)
+    return None
 
 IPV4_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 
@@ -488,20 +500,22 @@ def check_dns():
     Resolve google.com using the LAN's own DNS servers (from DHCP on IFACE),
     sent out of IFACE only. The system resolver is not used because it may
     answer over Wi-Fi.
-    Returns True if any LAN DNS server resolves it, False otherwise.
+    Returns (server, ok): the first server that resolved it, or the first
+    server tried if none did (None if DHCP gave no DNS servers).
     """
-    for server in _nmcli_eth_field("IP4.DNS"):
+    servers = _nmcli_eth_field("IP4.DNS")
+    for server in servers:
         try:
             if _dns_query_a(server, "google.com"):
-                return True
+                return server, True
         except Exception:
             continue
-    return False
+    return (servers[0] if servers else None), False
 
 def collect_diagnostics(switch_mac):
     """
     Run all diagnostic checks and return a diag tuple.
-    Format: (switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok)
+    Format: (switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok, dhcp_server, dns_server)
     switch_mac is passed in from LLDP data already collected.
     """
     pi_ip = get_pi_ip()
@@ -509,14 +523,16 @@ def collect_diagnostics(switch_mac):
 
     gw_ping_ok = ping_host(gw_ip) if gw_ip else False
     net_ok = ping_host("8.8.8.8")
-    dns_ok = check_dns()
+    dns_server, dns_ok = check_dns()
+    dhcp_server = get_dhcp_server()
 
     log.info(
-        "Diag: MAC=%s IP=%s GW=%s GW_PING=%s NET=%s DNS=%s",
-        switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok
+        "Diag: MAC=%s IP=%s DHCP=%s GW=%s GW_PING=%s NET=%s DNS=%s DNS_OK=%s",
+        switch_mac, pi_ip, dhcp_server, gw_ip, gw_ping_ok, net_ok, dns_server, dns_ok
     )
 
-    return (switch_mac, pi_ip, gw_ip or "N/A", gw_ping_ok, net_ok, dns_ok)
+    return (switch_mac, pi_ip, gw_ip or "N/A", gw_ping_ok, net_ok, dns_ok,
+            dhcp_server or "N/A", dns_server or "N/A")
 
 # ============================================================
 # -------------------- MULTICAST MONITOR ---------------------
@@ -933,12 +949,12 @@ def render_loading(dot_count):
 def render_diag(diag):
     """
     Render screen 2: diagnostics.
-    Format: (switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok)
+    Format: (switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok, dhcp_server, dns_server)
     """
     image = Image.new("1", (DISPLAY_WIDTH, DISPLAY_HEIGHT), 255)
     draw = ImageDraw.Draw(image)
 
-    switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok = diag
+    switch_mac, pi_ip, gw_ip, gw_ping_ok, net_ok, dns_ok, dhcp_server, dns_server = diag
 
     if gw_ip == "N/A":
         gw_label = "GW: N/A"
@@ -948,9 +964,10 @@ def render_diag(diag):
     # The switch MAC is on screen 1.
     lines = [
         f"MY IP: {pi_ip}",
+        f"DHCP: {dhcp_server}",
         gw_label,
         f"WAN: {'PASS' if net_ok else 'FAIL'}",
-        f"DNS: {'PASS' if dns_ok else 'FAIL'}",
+        f"DNS: {dns_server} {'PASS' if dns_ok else 'FAIL'}",
     ]
 
     y = TOP_MARGIN
@@ -972,6 +989,7 @@ def render_diag_pending():
 
     lines = [
         "MY IP: ...",
+        "DHCP: ...",
         "GW: checking...",
         "WAN: ...",
         "DNS: ...",

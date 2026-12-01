@@ -27,10 +27,11 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 
 | Line | Shows |
 |---|---|
-| `MY IP:` | The unit's DHCP address on the wired port, or `NO DHCP` |
+| `MY IP:` | The unit's address and subnet prefix on the wired port (e.g. `172.30.0.208/24`), or `NO DHCP` |
+| `DHCP:` | The DHCP server that gave out that address. If it isn't the one you expect, look for a rogue DHCP server (a stray router, or a laptop sharing its connection). |
 | `GW:` | The wired network's gateway, with `OK`/`FAIL` for a ping to it |
 | `WAN:` | `PASS`/`FAIL`: ping to 8.8.8.8 |
-| `DNS:` | `PASS`/`FAIL`: resolves google.com using the wired network's own DNS server |
+| `DNS:` | The wired network's DNS server (from DHCP) and `PASS`/`FAIL` for resolving google.com with it. If there are several servers, it shows the first one that answered. |
 
 **Screen 3 – Multicast**, for Dante, AES67 and other AV-over-IP networks:
 
@@ -215,6 +216,7 @@ The settings are at the top of `piscout_av.py`. Restart the service after changi
 | `IP: N/A` on screen 1 | The switch doesn't advertise a management address. |
 | `MY IP: NO DHCP` | No DHCP on this port or VLAN, or a bad cable or port. |
 | `WAN: FAIL` but `DNS: PASS` | Ping is blocked upstream. |
+| `DHCP: N/A` with an IP shown | The address wasn't given out by DHCP (set statically), so there's no DHCP server to show. |
 | Screen 3 stuck on `starting...` / `ERROR` | The installed service file is older than the code. Reinstall it (see [Updating](#updating)) and restart. |
 | `MCAST: OK` but snooping is known to be off | There's no multicast traffic to flood yet. The check can only see flooding while something on that VLAN is sending multicast. |
 | Blank screen | Run `journalctl -u piscout-av.service -n 50`. Check that SPI is on (`ls /dev/spidev0.0`). |
