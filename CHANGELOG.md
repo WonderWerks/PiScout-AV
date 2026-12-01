@@ -12,7 +12,7 @@ Changes in PiScout-AV relative to upstream [RaspberryFluke](https://github.com/M
 - Screen 2 gets a `WEB:` line once the web UI is installed.
 - Firewall (nftables table `inet piscout`): the web UI is blocked on eth0 unless allowed in Settings, and forwarding between Wi-Fi and Ethernet is always blocked. Ethernet access is remembered only for the same switch MAC, port and VLAN.
 - Set the unit's clock from the browser when it isn't synced.
-- Settings: **Restart PiScout service**, **Reboot** and **Power off** buttons. On reboot or power off the e-paper shows `REBOOTING...` or `POWERED OFF. SAFE TO UNPLUG.`, so you know when it's safe to pull the cable.
+- Settings: **Restart PiScout service**, **Reboot** and **Power off** buttons. On reboot or power off the e-paper shows `REBOOTING...` or `POWERED OFF`, so the screen doesn't keep showing stale data. (The unit is always safe to unplug; nothing is saved to the card.)
 - Saved Wi-Fi networks have separate **Join** and **Forget** buttons.
 
 ### Changed

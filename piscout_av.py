@@ -43,9 +43,10 @@ SPLASH_TEXT = "HAVE YOU TRIED TURNING IT OFF AND ON AGAIN?"
 SPLASH_SECONDS = 5
 SPLASH_MAX_FONT_SIZE = 28
 
-# Shown when the unit is rebooted or powered off from the web UI.
+# Shown when the unit is rebooted or powered off from the web UI, so the
+# e-paper doesn't keep showing stale data. (The unit is always safe to unplug.)
 POWER_ACTION_FILE = "/run/piscout-av/power-action"
-POWEROFF_TEXT = "POWERED OFF. SAFE TO UNPLUG."
+POWEROFF_TEXT = "POWERED OFF"
 REBOOT_TEXT = "REBOOTING..."
 
 # Path to system font used for rendering text.

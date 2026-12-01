@@ -176,7 +176,7 @@ power)
     case "${2:-}" in
     restart)  systemctl restart piscout-av.service && echo "piscout-av.service restarted" ;;
     reboot|poweroff)
-        # The display service reads this as it stops and shows REBOOTING / SAFE TO UNPLUG.
+        # The display service reads this as it stops and shows REBOOTING... / POWERED OFF.
         mkdir -p /run/piscout-av && echo "$2" > /run/piscout-av/power-action
         systemctl "$2" ;;
     *) die "power restart|reboot|poweroff" ;;

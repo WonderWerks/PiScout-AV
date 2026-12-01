@@ -263,7 +263,7 @@ $("ethWeb").onchange = async e => {
 const POWER = {
   restart: ["Restart the PiScout service? The screen re-discovers the switch and the event history starts over.", "Restarting… this page will be back in about 20 seconds."],
   reboot: ["Reboot the unit? The event history is lost.", "Rebooting… reconnect in about a minute."],
-  poweroff: ["Power off the unit? The screen will say SAFE TO UNPLUG when it's done. The event history is lost.", "Powering off. Unplug once the screen says SAFE TO UNPLUG."],
+  poweroff: ["Power off the unit? The event history is lost.", "Powering off. The screen will say POWERED OFF."],
 };
 document.querySelectorAll("[data-power]").forEach(b => b.onclick = async () => {
   const [ask, done] = POWER[b.dataset.power];

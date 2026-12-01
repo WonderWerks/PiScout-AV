@@ -185,7 +185,7 @@ An optional web page, reached from your phone over the unit's own Wi-Fi hotspot.
 - **Job report:** everything above in one text file (plus CSV and JSON), for your commissioning notes.
 - **Unit health:** CPU temperature, power/under-voltage, uptime, clock (and a button to set the clock from your phone when there's no internet).
 - **Wi-Fi:** scan, join, forget and switch back to the hotspot, so you can get the unit online for updates.
-- **Restart, reboot and power off** from Settings. After a power off, the screen says `POWERED OFF. SAFE TO UNPLUG.`
+- **Restart, reboot and power off** from Settings. After a power off the screen says `POWERED OFF`. You never need to power off first; unplugging is always fine.
 
 Like the screens, it only listens: it sends nothing new on the wired network. History is kept in memory only, so **download the report before you unplug**.
 
