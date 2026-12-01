@@ -72,6 +72,11 @@ PTP_GROUP = "224.0.1.129"
 # A PTP leader is shown while it was heard in the last PTP_STALE_SECONDS.
 PTP_STALE_SECONDS = 15
 
+# A PTP follower (a device sending multicast Delay_Req) is counted while it was
+# heard in the last PTP_FOLLOWER_STALE_SECONDS. Delay_Req is sent less often than
+# Sync, so this window is longer.
+PTP_FOLLOWER_STALE_SECONDS = 120
+
 # IGMP querier is shown while a query was heard in the last QUERIER_STALE_SECONDS.
 # Default query interval is 125 s, so allow two intervals plus margin.
 QUERIER_STALE_SECONDS = 300
@@ -154,7 +159,8 @@ mcast_state = {
     "error": None,          # setup error text, if the monitor couldn't start
     "querier": None,        # (ip, igmp_version, last_seen_mono)
     "ptp1": {},             # {leader_ip: last_seen_mono}
-    "ptp2": {},             # {leader_ip: (domain, last_seen_mono)}
+    "ptp2": {},             # {leader_ip: (domain, priority1, priority2, last_seen_mono)}
+    "followers": {},        # {follower_ip: last_seen_mono} (PTPv1 or v2 Delay_Req senders)
     "pps": None,            # unrequested multicast packets/s, None until first sample
 }
 mcast_lock = threading.Lock()
@@ -647,15 +653,33 @@ def _handle_igmp_ptp(frame, now):
             uuid = ":".join(f"{b:02x}" for b in ptp[22:28])
             log.info("Multicast: PTPv1 leader %s (uuid %s)", src_ip, uuid)
 
+    elif ptp_version == 1 and len(ptp) >= 40 and ptp[32] == 1:
+        # PTPv1 Delay_Req: sent by followers to measure path delay.
+        _note_follower(src_ip, 1, now)
+
+    elif ptp_version == 2 and (ptp[0] & 0x0F) == 0x01:
+        # PTPv2 Delay_Req (end-to-end, multicast). Unicast/hybrid-mode
+        # Delay_Req goes straight to the leader and isn't seen here.
+        _note_follower(src_ip, 2, now)
+
     elif ptp_version == 2 and (ptp[0] & 0x0F) == 0x0B and len(ptp) >= 61:
         # PTPv2 Announce: sent by the current leader (best master).
-        domain = ptp[4]
+        # Body: priority1 at 47, clockClass 48, priority2 52, GM identity 53-60.
+        domain, p1, p2 = ptp[4], ptp[47], ptp[52]
         with mcast_lock:
-            is_new = src_ip not in mcast_state["ptp2"]
-            mcast_state["ptp2"][src_ip] = (domain, now)
-        if is_new:
+            prev = mcast_state["ptp2"].get(src_ip)
+            mcast_state["ptp2"][src_ip] = (domain, p1, p2, now)
+        if not prev or prev[:3] != (domain, p1, p2):
             gm = ptp[53:61].hex()
-            log.info("Multicast: PTPv2 leader %s domain %d (GM %s, class %d)", src_ip, domain, gm, ptp[48])
+            log.info("Multicast: PTPv2 leader %s domain %d (GM %s, class %d, priority1 %d, priority2 %d)",
+                     src_ip, domain, gm, ptp[48], p1, p2)
+
+def _note_follower(src_ip, version, now):
+    with mcast_lock:
+        is_new = src_ip not in mcast_state["followers"]
+        mcast_state["followers"][src_ip] = now
+    if is_new:
+        log.info("Multicast: PTPv%d follower %s", version, src_ip)
 
 def multicast_monitor():
     """
@@ -729,7 +753,7 @@ def multicast_monitor():
 
 def mcast_lines():
     """
-    Build the four text lines for screen 3 from mcast_state.
+    Build the five text lines for screen 3 from mcast_state.
     """
     now = time.monotonic()
     with mcast_lock:
@@ -737,7 +761,7 @@ def mcast_lines():
 
     if st["started"] is None:
         detail = "ERROR" if st["error"] else "starting..."
-        return [f"QUERIER: {detail}", f"PTPv1: {detail}", f"PTPv2: {detail}", f"MCAST: {detail}"]
+        return [f"QUERIER: {detail}", f"PTPv1: {detail}", f"PTPv2: {detail}", f"P1/P2: {detail}", f"MCAST: {detail}"]
 
     uptime = now - st["started"]
 
@@ -759,7 +783,16 @@ def mcast_lines():
         return text
 
     v1 = [(ip, seen) for ip, seen in st["ptp1"].items() if now - seen <= PTP_STALE_SECONDS]
-    v2 = [(f"{ip} d{dom}", seen) for ip, (dom, seen) in st["ptp2"].items() if now - seen <= PTP_STALE_SECONDS]
+    v2_live = sorted(((ip, v) for ip, v in st["ptp2"].items() if now - v[3] <= PTP_STALE_SECONDS),
+                     key=lambda e: e[1][3], reverse=True)
+    v2 = [(f"{ip} d{v[0]}", v[3]) for ip, v in v2_live]
+
+    # Priorities of the PTPv2 leader shown above; follower count across v1 and v2.
+    prio = f"{v2_live[0][1][1]}/{v2_live[0][1][2]}" if v2_live else "--"
+    leader_ips = {ip for ip, seen in v1} | {ip for ip, _ in v2_live}
+    followers = sum(1 for ip, seen in st["followers"].items()
+                    if now - seen <= PTP_FOLLOWER_STALE_SECONDS and ip not in leader_ips)
+    prio_line = f"P1/P2: {prio}  FOL: {followers}"
 
     pps = st["pps"]
     if pps is None:
@@ -769,7 +802,7 @@ def mcast_lines():
     else:
         mcast = f"MCAST: OK {pps}/s"
 
-    return [querier, leaders(v1, "PTPv1"), leaders(v2, "PTPv2"), mcast]
+    return [querier, leaders(v1, "PTPv1"), leaders(v2, "PTPv2"), prio_line, mcast]
 
 # ============================================================
 # -------------------- BACKGROUND THREADS --------------------

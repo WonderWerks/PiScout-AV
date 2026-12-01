@@ -39,6 +39,7 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 | `QUERIER:` | The IGMP querier's IP and IGMP version (e.g. `10.0.0.1 v2`), or `NONE`. Without a querier, IGMP snooping stops working and multicast audio/video drops out or floods. Queries usually repeat every 60–125 s, so allow about 2 minutes after plugging in. |
 | `PTPv1:` | IP of the PTPv1 clock leader (Dante), or `NONE`. `+1` etc. means more than one device is claiming leader. |
 | `PTPv2:` | IP and domain of the PTPv2 clock leader (AES67, Q-SYS Q-LAN, SMPTE 2110), or `NONE` |
+| `P1/P2:` `FOL:` | Priority1/priority2 of that PTPv2 leader (lower wins the election; `--` if there's no v2 leader), and how many devices are following a PTP leader (v1 or v2). Followers are counted from their multicast delay requests, so devices in PTPv2 unicast/hybrid mode aren't counted. |
 | `MCAST:` | Multicast arriving that the unit never asked for, in packets per second. `OK` below 50/s, `FLOOD` above. Flooding usually means IGMP snooping is off on that VLAN or isn't working. |
 
 **Everything on the screen describes the wired port.** Even when the unit is also on Wi-Fi, the checks are forced out of `eth0`, so Wi-Fi can never make a dead port look healthy.
@@ -199,6 +200,7 @@ The settings are at the top of `piscout_av.py`. Restart the service after changi
 | `DIAG_POLL_INTERVAL_SECONDS` | `60` | How often the diagnostics re-run |
 | `MCAST_FLOOD_PPS` | `50` | Unrequested multicast packets/s above which screen 3 shows `FLOOD` |
 | `PTP_STALE_SECONDS`, `QUERIER_STALE_SECONDS` | `15`, `300` | How long a PTP leader or querier stays on screen after it was last heard |
+| `PTP_FOLLOWER_STALE_SECONDS` | `120` | How long a PTP follower stays in the `FOL:` count after it was last heard |
 | `PARTIAL_REFRESH_LIMIT` | `45` | Screen changes between full (flashing) refreshes |
 
 ---

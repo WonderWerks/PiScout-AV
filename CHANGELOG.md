@@ -2,6 +2,12 @@
 
 Changes in PiScout-AV relative to upstream [RaspberryFluke](https://github.com/MKWB/RaspberryFluke) at commit `d5c78db`.
 
+## 2026-12-01 – PTP priorities and follower count
+
+### Added
+- Screen 3 gets a `P1/P2: <p1>/<p2>  FOL: <n>` line: the PTPv2 leader's priority1/priority2 (from its Announce messages) and the number of devices following a PTP leader, counted from PTPv1/v2 multicast Delay_Req messages (`PTP_FOLLOWER_STALE_SECONDS`, 120 s).
+- The log shows each new follower and the PTPv2 leader's priorities, and it logs again if the leader's domain or priorities change.
+
 ## 2026-12-01 – Screen 3: multicast health
 
 ### Added
