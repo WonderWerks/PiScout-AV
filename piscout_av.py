@@ -919,7 +919,7 @@ def render_image(data):
 
     lines = [
         f"SW: {data[0]}",
-        f"IP: {data[1]}",
+        f"SW IP: {data[1]}",
         f"MAC: {data[6]}",
         f"PORT: {data[2]}",
         f"VLAN: {data[3]}  VOICE: {data[4]}",
