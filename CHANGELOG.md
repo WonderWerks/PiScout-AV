@@ -2,6 +2,21 @@
 
 Changes in PiScout-AV relative to upstream [RaspberryFluke](https://github.com/MKWB/RaspberryFluke) at commit `d5c78db`.
 
+## 2026-12-01 – Web UI phase 1: pocket site survey (optional)
+
+### Added
+- **Optional web UI** (`web/`, installed with `web/install_web.sh`). Its pages: Overview, an **event history**, **devices seen** (CSV), a **job report** (text, CSV, JSON), Wi-Fi management, and Settings.
+- `piscout_survey.py`: a background thread in the main service that writes the current status, the event history and the device list to `/run/piscout-av/` (RAM only). It adds no network traffic. Devices come from LLDP/CDP, DHCP, gateway, DNS, the IGMP querier and PTP. MACs come from the frames already captured and from the kernel's ARP table.
+- Wi-Fi: at boot the unit joins a saved network if one is in range, otherwise it starts the **PiScout-XXXX** hotspot (WPA2, 8-digit password made at install) at `http://10.42.0.1`. Ported from pi-vtg: scan, join with rollback, forget, back to the hotspot.
+- **Screen 4** appears only while the hotspot is on: a Wi-Fi QR code plus the name, password and address. Without `python3-qrcode`, it shows the text only.
+- Screen 2 gets a `WEB:` line once the web UI is installed.
+- Firewall (nftables table `inet piscout`): the web UI is blocked on eth0 unless allowed in Settings, and forwarding between Wi-Fi and Ethernet is always blocked. Ethernet access is remembered only for the same switch MAC, port and VLAN.
+- Set the unit's clock from the browser when it isn't synced.
+
+### Changed
+- `piscout_av.py` only gains guarded hooks. If `piscout_survey.py` is missing or fails, the screens behave exactly as before. `piscout-av.service` is unchanged.
+- The IGMP/PTP parser remembers each sender's MAC for the device list.
+
 ## 2026-12-01 – Screen 2: subnet, DHCP server, DNS server
 
 ### Added

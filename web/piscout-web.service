@@ -1,0 +1,25 @@
+[Unit]
+Description=PiScout-AV web UI (site survey)
+After=network.target piscout-net.service
+Wants=piscout-net.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=piscout-web
+Group=piscout-web
+WorkingDirectory=/opt/piscout-av/web
+ExecStart=/usr/bin/python3 /opt/piscout-av/web/piscout_web.py
+Restart=always
+RestartSec=3
+# Port 80 without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+# /run/piscout-web (RAM, removed when stopped) and /var/lib/piscout-av (settings).
+RuntimeDirectory=piscout-web
+StateDirectory=piscout-av
+# Not NoNewPrivileges: the UI calls piscout_net.sh through sudo.
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

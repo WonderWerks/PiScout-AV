@@ -1,0 +1,8 @@
+[Unit]
+Description=Run the PiScout-AV Wi-Fi fallback once, 30 s after boot
+
+[Timer]
+OnBootSec=30
+
+[Install]
+WantedBy=timers.target

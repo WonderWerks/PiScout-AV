@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiScout-AV</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #ffffff; --text: #1c1e21; --muted: #65676b; --line: #dfe1e5;
+  --accent: #1f6feb; --ok: #1a7f37; --bad: #cf222e; --warn: #9a6700;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1115; --card: #181b21; --text: #e6e8eb; --muted: #9aa0a6; --line: #2b3038;
+          --accent: #58a6ff; --ok: #3fb950; --bad: #f85149; --warn: #d29922; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+       background: var(--bg); color: var(--text); }
+header { position: sticky; top: 0; z-index: 2; background: var(--card); border-bottom: 1px solid var(--line); }
+.top { display: flex; align-items: baseline; justify-content: space-between; padding: 10px 16px 4px; }
+.top h1 { font-size: 17px; margin: 0; }
+.top small { color: var(--muted); }
+nav { display: flex; overflow-x: auto; padding: 0 8px; }
+nav button { flex: none; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted);
+             padding: 8px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+nav button.on { color: var(--accent); border-bottom-color: var(--accent); }
+main { max-width: 760px; margin: 0 auto; padding: 12px 16px 40px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; }
+.kv div:nth-child(odd) { color: var(--muted); }
+.kv div { overflow-wrap: anywhere; }
+.ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; } .warn { color: var(--warn); font-weight: 600; }
+.banner { border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--warn); color: var(--warn); }
+.btn { display: inline-block; background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px;
+       font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; margin: 4px 6px 4px 0; }
+.btn.alt { background: none; color: var(--accent); border: 1px solid var(--accent); }
+.btn:disabled { opacity: .5; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+td.t { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+input[type=text], input[type=password] { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--line);
+       background: var(--bg); color: var(--text); font: inherit; margin: 4px 0 8px; }
+label.sw { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
+label.sw input { margin-top: 4px; width: 18px; height: 18px; }
+.muted { color: var(--muted); font-size: 13px; }
+.list button { display: flex; width: 100%; justify-content: space-between; background: none; border: 0;
+       border-bottom: 1px solid var(--line); color: var(--text); font: inherit; padding: 8px 2px; cursor: pointer; text-align: left; }
+.msg { min-height: 1.4em; margin-top: 6px; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>PiScout-AV</h1><small id="unit">connecting…</small></div>
+  <nav id="tabs">
+    <button data-tab="overview" class="on">Overview</button>
+    <button data-tab="events">Events</button>
+    <button data-tab="devices">Devices</button>
+    <button data-tab="report">Report</button>
+    <button data-tab="wifi">Wi-Fi</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+</header>
+<main>
+  <div id="clockBanner" class="banner hidden">
+    The unit's clock isn't synced, so event times may be wrong.
+    <button class="btn" id="setClock">Set it from this device</button>
+  </div>
+
+  <section id="overview">
+    <div class="card"><h2>Switch port</h2><div class="kv" id="ovSwitch"></div></div>
+    <div class="card"><h2>Network (wired)</h2><div class="kv" id="ovNet"></div></div>
+    <div class="card"><h2>Multicast</h2><div class="kv" id="ovMcast"></div></div>
+    <div class="card"><h2>Unit health</h2><div class="kv" id="ovHealth"></div></div>
+  </section>
+
+  <section id="events" class="hidden">
+    <div class="card">
+      <h2>Event history <span class="muted">(since the unit started; kept in memory, so download before unplugging)</span></h2>
+      <div class="scroll"><table><thead><tr><th>Time</th><th>Event</th></tr></thead><tbody id="evRows"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="devices" class="hidden">
+    <div class="card">
+      <h2>Devices seen <span class="muted">(passively: switch, gateway, DHCP, DNS, IGMP querier, PTP)</span></h2>
+      <div class="scroll"><table><thead><tr><th>IP</th><th>MAC</th><th>Role</th></tr></thead><tbody id="devRows"></tbody></table></div>
+      <a class="btn" href="/devices.csv">Download CSV</a>
+    </div>
+  </section>
+
+  <section id="report" class="hidden">
+    <div class="card">
+      <h2>Job report</h2>
+      <p class="muted">Everything the unit has seen since it started: switch port, network checks, multicast, devices and the full event history. It's kept in memory only, so download it before you unplug.</p>
+      <a class="btn" href="/report.txt">Report (text)</a>
+      <a class="btn alt" href="/devices.csv">Devices (CSV)</a>
+      <a class="btn alt" href="/events.csv">Events (CSV)</a>
+      <a class="btn alt" href="/report.json">Raw data (JSON)</a>
+    </div>
+  </section>
+
+  <section id="wifi" class="hidden">
+    <div class="card">
+      <h2>Wi-Fi</h2>
+      <div class="kv" id="wifiNow"></div>
+      <div class="msg muted" id="wifiResult"></div>
+    </div>
+    <div class="card">
+      <h2>Join a network</h2>
+      <button class="btn alt" id="scanBtn">Scan</button>
+      <div class="list" id="scanList"></div>
+      <input type="text" id="joinSsid" placeholder="Network name (SSID)" autocapitalize="off" autocomplete="off">
+      <input type="password" id="joinPw" placeholder="Password (blank if open or already saved)">
+      <label class="sw"><input type="checkbox" id="joinHidden"> Hidden network</label>
+      <button class="btn" id="joinBtn">Join</button>
+      <div class="msg" id="joinMsg"></div>
+    </div>
+    <div class="card">
+      <h2>Saved networks</h2>
+      <div class="list" id="savedList"></div>
+      <button class="btn alt" id="hotspotBtn">Switch to hotspot</button>
+      <div class="msg" id="savedMsg"></div>
+    </div>
+  </section>
+
+  <section id="settings" class="hidden">
+    <div class="card">
+      <h2>Web UI on Ethernet</h2>
+      <label class="sw"><input type="checkbox" id="ethWeb">
+        <span>Allow this page over the wired port.<br>
+        <span class="muted">Off by default. It's remembered only for this switch, port and VLAN; plugged in anywhere else, it turns itself off.</span></span></label>
+      <div class="muted" id="ethInfo"></div>
+      <div class="msg" id="ethMsg"></div>
+    </div>
+    <div class="card">
+      <h2>Hotspot</h2>
+      <div class="kv" id="hsInfo"></div>
+      <label class="sw"><input type="checkbox" id="hsFallback">
+        <span>Start the hotspot at boot when no saved Wi-Fi is in range.<br>
+        <span class="muted">Turn off at sites where an unknown Wi-Fi network could trip rogue-access-point alarms.</span></span></label>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const okb = (v, yes = "PASS", no = "FAIL") => v ? `<span class="ok">${yes}</span>` : `<span class="bad">${no}</span>`;
+const kv = (el, rows) => { $(el).innerHTML = rows.map(([k, v]) => `<div>${esc(k)}</div><div>${v}</div>`).join(""); };
+const t = s => s ? new Date(s * 1000).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
+const dur = s => { if (s == null) return "?"; s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${m}m` : `${m}m ${s % 60}s`; };
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  return r.json();
+}
+
+let tab = "overview", last = null;
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== tab));
+  refresh();
+});
+
+function renderStatus(d) {
+  const st = d.status || {}, sw = st.switch, nw = st.network, mc = st.multicast, h = st.health || {}, link = st.link || {}, w = st.wifi || {};
+  $("unit").textContent = st.unit ? `${st.unit.hostname} · up ${dur(st.uptime_s)}` : "no data from the display service";
+  $("clockBanner").classList.toggle("hidden", h.clock_synced !== false);
+  kv("ovSwitch", sw ? [["Switch", esc(sw.name)], ["Port", `<b>${esc(sw.port)}</b>`], ["VLAN", `${esc(sw.vlan)} (voice ${esc(sw.voice_vlan)})`],
+      ["Switch IP", esc(sw.ip)], ["Switch MAC", esc(sw.mac)], ["Model", esc(sw.model)],
+      ["Link", link.up ? `${link.speed_mbps ?? "?"}M ${esc(link.duplex ?? "")}` : '<span class="bad">down</span>']]
+    : [["Switch", "none heard yet"], ["Link", link.up ? `${link.speed_mbps ?? "?"}M ${esc(link.duplex ?? "")}` : '<span class="bad">down</span>']]);
+  kv("ovNet", nw ? [["Unit IP", esc(nw.ip)], ["DHCP server", esc(nw.dhcp_server)], ["Gateway", `${esc(nw.gateway)} ${okb(nw.gateway_ping, "OK")}`],
+      ["WAN ping", okb(nw.wan_ping)], ["DNS", `${esc(nw.dns_server)} ${okb(nw.dns_ok)}`]] : [["Status", "checking…"]]);
+  if (mc) {
+    const v2 = (mc.ptp2_leaders || []).map(p => `${esc(p.ip)} <span class="muted">dom ${p.domain}, P1 ${p.priority1}/P2 ${p.priority2}</span>`).join("<br>");
+    kv("ovMcast", [["IGMP querier", mc.querier ? `${esc(mc.querier.ip)} v${mc.querier.version}` : '<span class="warn">none</span>'],
+      ["PTPv1 leader", (mc.ptp1_leaders || []).map(esc).join(", ") || "none"], ["PTPv2 leader", v2 || "none"],
+      ["PTP followers", (mc.followers || []).length],
+      ["Unrequested mcast", mc.unrequested_pps == null ? "measuring…" : (mc.flooding ? `<span class="bad">FLOOD ${mc.unrequested_pps}/s</span>` : `<span class="ok">OK</span> ${mc.unrequested_pps}/s`)]]);
+  }
+  kv("ovHealth", [["CPU temp", h.cpu_temp_c != null ? `${h.cpu_temp_c} °C` : "?"],
+    ["Power", (h.power || ["?"]).map(p => p === "OK" ? '<span class="ok">OK</span>' : `<span class="${p.endsWith("now") ? "bad" : "warn"}">${esc(p)}</span>`).join(", ")],
+    ["Uptime", dur(h.uptime_s)], ["Unit clock", `${t(st.generated)} ${h.clock_synced ? '<span class="ok">synced</span>' : '<span class="warn">not synced</span>'}`],
+    ["Memory used", h.mem_used_pct != null ? `${h.mem_used_pct}%` : "?"], ["SD free", h.disk_free_gb != null ? `${h.disk_free_gb} GB` : "?"],
+    ["Wi-Fi", w.hotspot ? `hotspot ${esc(w.ssid)}` : w.connection ? `${esc(w.ssid || w.connection)} (${esc(w.ip)})` : "not connected"],
+    ["Software", esc(st.unit?.version)]]);
+  $("devRows").innerHTML = (st.devices || []).map(dv => `<tr><td>${esc(dv.ip)}${dv.name ? `<br><span class="muted">${esc(dv.name)}</span>` : ""}</td>
+     <td>${esc(dv.mac)}</td><td>${(dv.roles || []).map(esc).join("<br>")}${Object.values(dv.details || {}).map(x => `<br><span class="muted">${esc(x)}</span>`).join("")}</td></tr>`).join("")
+     || '<tr><td colspan="3" class="muted">None yet.</td></tr>';
+  const web = d.web || {};
+  $("ethWeb").checked = !!web.eth_web;
+  const fp = web.eth_fingerprint, cur = web.current_fingerprint;
+  $("ethInfo").textContent = web.eth_web && fp ? `On for port ${fp.port} on ${fp.switch} (VLAN ${fp.vlan}). Currently ${web.eth_open ? "open" : "closed"}.`
+    : cur ? `Would be remembered for port ${cur.port} on ${cur.switch} (VLAN ${cur.vlan}).` : "No switch heard on Ethernet yet.";
+  $("hsFallback").checked = web.hotspot_fallback !== false;
+  kv("hsInfo", [["Name", esc(web.hotspot_ssid)], ["Password", esc(web.hotspot_password)], ["Address", "http://10.42.0.1"]]);
+  kv("wifiNow", [["Now", w.hotspot ? `hotspot <b>${esc(w.ssid)}</b>` : w.connection ? `<b>${esc(w.ssid || w.connection)}</b> at ${esc(w.ip)}` : "not connected"]]);
+}
+
+async function refresh() {
+  try {
+    last = await api("/api/status");
+    renderStatus(last);
+    if (tab === "events") {
+      const ev = await api("/api/events");
+      $("evRows").innerHTML = ev.slice().reverse().map(e => `<tr><td class="t">${t(e.t)}</td><td>${esc(e.text)}</td></tr>`).join("")
+        || '<tr><td colspan="2" class="muted">No events yet.</td></tr>';
+    }
+    if (tab === "wifi") loadWifi();
+  } catch (e) { $("unit").textContent = "lost connection to the unit"; }
+}
+
+async function loadWifi() {
+  const w = await api("/api/wifi");
+  $("wifiResult").textContent = w.last_result ? `Last change: ${w.last_result}` : "";
+  $("savedList").innerHTML = w.saved.map(n => `<button data-n="${esc(n)}"><span>${esc(n)}${n === w.active ? " ✓" : ""}</span><span class="muted">join · forget</span></button>`).join("")
+    || '<div class="muted">None saved.</div>';
+  $("savedList").querySelectorAll("button").forEach(b => b.onclick = async () => {
+    const n = b.dataset.n;
+    if (confirm(`Join "${n}"? (Cancel to see the forget option)`)) {
+      const r = await api("/api/wifi/connect", {ssid: n}); $("savedMsg").textContent = r.message;
+    } else if (confirm(`Forget "${n}"? The unit won't join it again until you re-enter it.`)) {
+      const r = await api("/api/wifi/forget", {name: n}); $("savedMsg").textContent = r.message; loadWifi();
+    }
+  });
+}
+
+$("scanBtn").onclick = async () => {
+  $("scanBtn").disabled = true; $("scanList").innerHTML = '<div class="muted">Scanning…</div>';
+  const r = await api("/api/wifi/scan"); $("scanBtn").disabled = false;
+  $("scanList").innerHTML = r.networks.map(n => `<button data-s="${esc(n.ssid)}"><span>${esc(n.ssid)}</span><span class="muted">${n.signal}% · ${esc(n.security)}</span></button>`).join("")
+    || '<div class="muted">Nothing found.</div>';
+  $("scanList").querySelectorAll("button").forEach(b => b.onclick = () => { $("joinSsid").value = b.dataset.s; $("joinPw").focus(); });
+};
+$("joinBtn").onclick = async () => {
+  const r = await api("/api/wifi/connect", {ssid: $("joinSsid").value, password: $("joinPw").value, hidden: $("joinHidden").checked});
+  $("joinMsg").textContent = r.message; $("joinPw").value = "";
+};
+$("hotspotBtn").onclick = async () => {
+  if (!confirm("Switch the unit to its own hotspot? You'll need to join the hotspot to keep using this page.")) return;
+  const r = await api("/api/wifi/hotspot", {}); $("savedMsg").textContent = r.message;
+};
+$("ethWeb").onchange = async e => {
+  const r = await api("/api/settings", {eth_web: e.target.checked});
+  $("ethMsg").textContent = r.ok ? "" : r.message; refresh();
+};
+$("hsFallback").onchange = async e => { await api("/api/settings", {hotspot_fallback: e.target.checked}); };
+$("setClock").onclick = async () => {
+  const r = await api("/api/clock", {epoch: Math.floor(Date.now() / 1000)});
+  alert(r.ok ? "Clock set." : `Couldn't set the clock: ${r.message}`); refresh();
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+[Unit]
+Description=PiScout-AV Wi-Fi fallback (saved network in range, else hotspot)
+After=piscout-net.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash /opt/piscout-av/web/piscout_net.sh fallback

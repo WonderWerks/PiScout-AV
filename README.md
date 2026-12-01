@@ -32,6 +32,7 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 | `GW:` | The wired network's gateway, with `OK`/`FAIL` for a ping to it |
 | `WAN:` | `PASS`/`FAIL`: ping to 8.8.8.8 |
 | `DNS:` | The wired network's DNS server (from DHCP) and `PASS`/`FAIL` for resolving google.com with it. If there are several servers, it shows the first one that answered. |
+| `WEB:` | Only with the optional [web UI](#web-ui-optional-pocket-site-survey): where to reach it (`10.42.0.1 HOTSPOT`, the Wi-Fi IP, `+ETH` if allowed on Ethernet, or `off`) |
 
 **Screen 3 – Multicast**, for Dante, AES67 and other AV-over-IP networks:
 
@@ -47,7 +48,7 @@ It runs on a Raspberry Pi Zero 2 W with a Waveshare 2.13" e-paper display and is
 
 **Behavior:**
 - Boot splash screen for 5 s. Then an animated `Loading...` screen while it waits for the switch. It shows `NO NEIGHBOR` if nothing is heard within 3 minutes.
-- Cycles through the three screens, 20 s each. Screen changes don't flash; a full refresh happens about every 15 minutes to clear ghosting.
+- Cycles through the three screens, 20 s each (plus a 4th, the hotspot QR code, while the optional web UI's hotspot is on). Screen changes don't flash; a full refresh happens about every 15 minutes to clear ghosting.
 - **To keep what's on screen, just unplug it.** E-paper holds its image with no power, so the last screen stays readable for your notes or a photo. Wait until a screen change has finished before you pull the cable.
 - **Listen-only:** it never sends LLDP/CDP. The only traffic it creates is normal DHCP, ping and DNS, plus one standard IGMP join for the PTP group (224.0.1.129), the same join every Dante device sends. The join is needed so a switch with IGMP snooping forwards PTP to the unit.
 - Starts at boot as a hardened systemd service.
@@ -175,11 +176,57 @@ Within about 30 s you should see a `Data update: SW=... PORT=... VLAN=...` line,
 
 ---
 
+## Web UI (optional): pocket site survey
+
+An optional web page, reached from your phone over the unit's own Wi-Fi hotspot. It covers what the screen can't:
+
+- **Event history:** link drops, port/VLAN moves, IP and DHCP changes, PTP leader changes and conflicts, querier lost/found, multicast flooding start/stop, Wi-Fi changes. Each one is timestamped.
+- **Devices seen:** the switch, gateway, DHCP and DNS servers, IGMP querier, PTP leaders and followers, with MACs. Downloadable as CSV.
+- **Job report:** everything above in one text file (plus CSV and JSON), for your commissioning notes.
+- **Unit health:** CPU temperature, power/under-voltage, uptime, clock (and a button to set the clock from your phone when there's no internet).
+- **Wi-Fi:** scan, join, forget and switch back to the hotspot, so you can get the unit online for updates.
+
+Like the screens, it only listens: it sends nothing new on the wired network. History is kept in memory only, so **download the report before you unplug**.
+
+### Install
+
+The unit needs internet for this step (to install two packages):
+
+```bash
+sudo bash /opt/piscout-av/web/install_web.sh
+```
+
+It creates the hotspot name (`PiScout-XXXX`, from the unit's MAC) and an 8-digit password, once. Re-run the same command after updates; to remove it (the screens are unaffected):
+
+```bash
+sudo bash /opt/piscout-av/web/install_web.sh remove
+```
+
+### Connect
+
+- **Hotspot:** 30 s after boot, if no saved Wi-Fi network is in range, the unit starts its hotspot. A 4th screen then appears in the rotation with a **QR code** (point your phone's camera at it to join) and the name and password as text. Then open **http://10.42.0.1**.
+- **Already on Wi-Fi:** screen 2's `WEB:` line shows the address.
+- **Over Ethernet:** off by default. Turn it on in **Settings**. It's remembered for that switch, port and VLAN only; plug into anything else and it turns itself off.
+
+### Security notes
+
+- There's no login. Anyone who joins the hotspot (they need the password, which is on the screen) or shares a Wi-Fi network with the unit can use the page and change its Wi-Fi settings.
+- Hotspot clients can never reach the wired network: the firewall blocks all forwarding between Wi-Fi and Ethernet.
+- Some sites alarm on unknown Wi-Fi access points. Turn off **Start the hotspot at boot** in Settings before going to those.
+
+### Hardware limits
+
+The hub's Ethernet is 100 Mbit (it can't test gigabit), and the unit only sees what the switch sends it: broadcast, multicast and its own traffic. There's no cable test; use the switch's.
+
+---
+
 ## Updating
 
 ```bash
 git -C /opt/piscout-av pull && sudo systemctl restart piscout-av.service
 ```
+
+If the web UI is installed, re-run its installer after pulling: `sudo bash /opt/piscout-av/web/install_web.sh`.
 
 If `piscout-av.service` changed in the update, reinstall it first:
 
@@ -250,7 +297,9 @@ sudo date -s "$(curl -sI http://deb.debian.org | grep -i '^date:' | cut -d' ' -f
 
 ```text
 piscout_av.py         main script: LLDP/CDP polling, diagnostics, display
+piscout_survey.py     status, event history and device list for the web UI (optional)
 piscout-av.service    systemd unit
+web/                  optional web UI: Flask app, page, network helper, installer, units
 waveshare_epd/        Waveshare driver files for the 2.13" HAT+ (V4)
 Images/               build photos from the original RaspberryFluke project
 CHANGELOG.md          changes relative to upstream RaspberryFluke
@@ -262,9 +311,8 @@ CHANGELOG.md          changes relative to upstream RaspberryFluke
 
 Not planned on a schedule:
 - 3D-printed lid for the PoE-ETH-USB-HUB-BOX that adapts to the display
-- Web UI over Wi-Fi and Ethernet: full neighbor details, Pi health, Save-to-log and Reset buttons
-- Wi-Fi hotspot fallback when no known Wi-Fi is in range, with an off switch
-- Passive listeners: STP root bridge, mDNS/Dante device names, SAP/AES67 streams, link speed
+- Web UI phase 2 (listen-only): full LLDP/CDP detail (switch port speed setting, PoE allocation), who's flooding (groups, sources, rates), Dante device list from mDNS, STP changes, rogue DHCP/duplicate IP alerts, QoS check, packet capture download
+- Web UI phase 3 (opt-in, sends traffic): Dante/NDI queries, find every DHCP server, subnet scan, TCP port checks, internet reachability
 
 ---
 

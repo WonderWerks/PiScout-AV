@@ -8,8 +8,16 @@ import threading
 import signal
 import logging
 import re
+import sys
 from PIL import Image, ImageDraw, ImageFont
 from waveshare_epd import epd2in13_V4
+
+# Optional: site-survey data for the web UI. If it's missing or fails to load,
+# the screens work exactly as before.
+try:
+    import piscout_survey
+except Exception:
+    piscout_survey = None
 
 # ============================================================
 # -------------------- CONFIGURATION -------------------------
@@ -161,6 +169,7 @@ mcast_state = {
     "ptp1": {},             # {leader_ip: last_seen_mono}
     "ptp2": {},             # {leader_ip: (domain, priority1, priority2, last_seen_mono)}
     "followers": {},        # {follower_ip: last_seen_mono} (PTPv1 or v2 Delay_Req senders)
+    "macs": {},             # {src_ip: src_mac} for IGMP/PTP senders (for the web UI device list)
     "pps": None,            # unrequested multicast packets/s, None until first sample
 }
 mcast_lock = threading.Lock()
@@ -639,6 +648,12 @@ def _handle_igmp_ptp(frame, now):
     src_ip = socket.inet_ntoa(frame[26:30])
     l4 = 14 + ihl
 
+    with mcast_lock:
+        macs = mcast_state["macs"]
+        if len(macs) > 4096:
+            macs.clear()
+        macs[src_ip] = ":".join(f"{b:02x}" for b in frame[6:12])
+
     if proto == 2:
         igmp = frame[l4:14 + total_len]
         if len(igmp) < 8 or igmp[0] != 0x11:
@@ -875,6 +890,23 @@ def diagnostics_collector():
         diag_wakeup.clear()
 
 # ============================================================
+# -------------------- WEB UI HOOKS (OPTIONAL) ---------------
+# ============================================================
+
+# Set in main() if piscout_survey loaded. Every call goes through survey_call,
+# so a web UI problem can never break the screens.
+survey = None
+
+def survey_call(name, default=None):
+    if survey is None:
+        return default
+    try:
+        return getattr(survey, name)()
+    except Exception:
+        log.warning("Survey %s failed", name, exc_info=True)
+        return default
+
+# ============================================================
 # -------------------- DISPLAY RENDERING ---------------------
 # ============================================================
 
@@ -969,6 +1001,9 @@ def render_diag(diag):
         f"WAN: {'PASS' if net_ok else 'FAIL'}",
         f"DNS: {dns_server} {'PASS' if dns_ok else 'FAIL'}",
     ]
+    web = survey_call("web_line")
+    if web:
+        lines.append(web)
 
     y = TOP_MARGIN
     max_width = DISPLAY_WIDTH - (LEFT_MARGIN * 2)
@@ -1019,6 +1054,49 @@ def render_mcast():
         font = fit_font(draw, line, max_width)
         draw.text((LEFT_MARGIN, y), line, font=font, fill=0)
         y += font.size + LINE_SPACING
+
+    return image.rotate(180)
+
+def _qr_escape(text):
+    return "".join("\\" + c if c in '\\;,:"' else c for c in text)
+
+def render_hotspot(info):
+    """
+    Render screen 4 (only while the Wi-Fi hotspot is on): a QR code that joins
+    the hotspot, plus the network name, password and web address as text.
+    The QR code needs python3-qrcode; without it, only the text is shown.
+    """
+    ssid, password, url = info
+    image = Image.new("1", (DISPLAY_WIDTH, DISPLAY_HEIGHT), 255)
+    draw = ImageDraw.Draw(image)
+
+    text_x = LEFT_MARGIN
+    try:
+        import qrcode
+        qr = qrcode.QRCode(border=1, box_size=1, error_correction=qrcode.constants.ERROR_CORRECT_L)
+        qr.add_data(f"WIFI:T:WPA;S:{_qr_escape(ssid)};P:{_qr_escape(password)};;")
+        qr.make(fit=True)
+        matrix = qr.get_matrix()
+        n = len(matrix)
+        box = max(1, (DISPLAY_HEIGHT - 2) // n)
+        size = n * box
+        ox, oy = 2, (DISPLAY_HEIGHT - size) // 2
+        for y, row in enumerate(matrix):
+            for x, dark in enumerate(row):
+                if dark:
+                    draw.rectangle([ox + x * box, oy + y * box,
+                                    ox + x * box + box - 1, oy + y * box + box - 1], fill=0)
+        text_x = ox + size + 6
+    except Exception:
+        log.debug("No QR code on hotspot screen", exc_info=True)
+
+    lines = ["WI-FI:", ssid, "PASSWORD:", password, url.replace("http://", "")]
+    y = TOP_MARGIN
+    max_width = DISPLAY_WIDTH - text_x - 4
+    for line in lines:
+        font = fit_font(draw, line, max_width)
+        draw.text((text_x, y), line, font=font, fill=0)
+        y += font.size + LINE_SPACING + 4
 
     return image.rotate(180)
 
@@ -1096,7 +1174,7 @@ def main():
     last_displayed_voice_vlan = None
 
     # Screen rotation state (only active after first neighbor is displayed).
-    current_screen = 0          # 0 = switch info, 1 = diagnostics, 2 = multicast
+    current_screen = 0          # 0 = switch info, 1 = diagnostics, 2 = multicast, 3 = hotspot (only while on)
     last_rotation_mono = 0.0
 
     # Loading animation state.
@@ -1111,6 +1189,13 @@ def main():
         threading.Thread(target=data_collector, daemon=True).start()
         threading.Thread(target=diagnostics_collector, daemon=True).start()
         threading.Thread(target=multicast_monitor, daemon=True).start()
+
+        global survey
+        if piscout_survey is not None:
+            try:
+                survey = piscout_survey.start(sys.modules[__name__])
+            except Exception:
+                log.warning("Site survey (web UI data) not started.", exc_info=True)
 
         while not shutdown_event.is_set():
             data_event.wait(timeout=0.5)
@@ -1183,10 +1268,19 @@ def main():
                     last_rotation_mono = now_mono
 
             elif time_to_rotate:
-                current_screen = (current_screen + 1) % 3
+                hotspot = survey_call("hotspot_info")
+                current_screen = (current_screen + 1) % (4 if hotspot else 3)
                 last_rotation_mono = now_mono
 
-                if current_screen == 0:
+                if current_screen == 3:
+                    try:
+                        img = render_hotspot(hotspot)
+                        log.info("Rotation: showing hotspot screen.")
+                    except Exception:
+                        log.warning("Hotspot screen failed; showing switch info.", exc_info=True)
+                        current_screen = 0
+                        img = render_image(snap)
+                elif current_screen == 0:
                     img = render_image(snap)
                     log.info("Rotation: showing switch info screen.")
                 elif current_screen == 2:

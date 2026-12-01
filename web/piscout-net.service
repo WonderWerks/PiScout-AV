@@ -1,0 +1,13 @@
+[Unit]
+Description=PiScout-AV network setup (firewall, hotspot profile)
+After=NetworkManager.service
+Wants=NetworkManager.service
+Before=piscout-web.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /opt/piscout-av/web/piscout_net.sh boot
+
+[Install]
+WantedBy=multi-user.target
